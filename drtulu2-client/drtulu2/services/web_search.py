@@ -14,6 +14,9 @@ from literegistry.services.search_server import SearchRequest, SearchResponse, S
 from drtulu2.services.domains import blocked_url
 
 
+YOU_SEARCH_URL = "https://ydc-index.io/v1/search"
+YOU_EXTRACT_URL = "https://ydc-index.io/v1/extract"
+YOU_USER_AGENT = "youdotcom-integration/allenai-dr-tulu2"
 SOURCE_FIELDS = {"link", "url", "website", "resolved_url", "pdfUrl", "sourceLink"}
 CONTENT_MARKER = re.compile(r"^Markdown Content:\r?\n?", re.MULTILINE)
 
@@ -112,6 +115,70 @@ class WebSearchServer(SearchServer):
             raise HTTPException(502, "Upstream request failed") from exc
 
 
+def you_results(data):
+    """Map a You.com Search response onto the Serper-style ``organic`` rows the environment reads."""
+    organic = []
+    results = data.get("results") if isinstance(data, dict) else None
+    for section in ("web", "news"):
+        for item in (results or {}).get(section) or []:
+            if not isinstance(item, dict) or not item.get("url"):
+                continue
+            snippets = [text for text in item.get("snippets") or [] if isinstance(text, str)]
+            row = {"title": item.get("title") or "", "link": item["url"],
+                   "snippet": " ".join(snippets) or item.get("description") or ""}
+            if item.get("page_age"):
+                row["date"] = item["page_age"]
+            organic.append(row)
+    return {"organic": organic}
+
+
+def you_page(data, url):
+    full_page = (data.get("contents") or {}).get("full_page") or {}
+    content = full_page.get("markdown") or full_page.get("html") or ""
+    page = {"url": url, "title": data.get("title") or "", "raw": content, "content": content}
+    if data.get("url"):
+        page["resolved_url"] = data["url"]
+    return page
+
+
+class YouWebSearchServer(WebSearchServer):
+    """Opt-in live-web worker backed by You.com Search and Extract (one YDC_API_KEY)."""
+
+    async def execute(self, request: SearchRequest) -> SearchResponse:
+        started = time.monotonic()
+
+        def unavailable(message, status=None):
+            return SearchResponse(success=False, mode=request.mode, error=message, upstream_status=status,
+                                  execution_time=time.monotonic() - started)
+
+        if request.mode == "url" and restricted(request.url):
+            return unavailable("This source is unavailable.")
+        try:
+            if request.mode == "query":
+                params = {"query": request.query, "count": min(request.num_results, 100)}
+                async with self.session.get(self.config.search_api_url, params=params,
+                                            headers=self.config.upstream_headers) as response:
+                    if response.status != 200:
+                        return unavailable(f"You.com Search returned HTTP {response.status}", response.status)
+                    data = you_results(await response.json(content_type=None))
+                return SearchResponse(success=True, mode="query", data=filter_results(data), upstream_status=200,
+                                      execution_time=time.monotonic() - started)
+
+            async with self.session.post(self.config.fetch_api_url, json={"url": request.url},
+                                         headers=self.config.upstream_headers) as response:
+                if response.status != 200:
+                    return unavailable(f"You.com Extract returned HTTP {response.status}", response.status)
+                page = you_page(await response.json(content_type=None), request.url)
+            if restricted(page.get("resolved_url", request.url)):
+                return unavailable("This source is unavailable.")
+            return SearchResponse(success=True, mode="url", data=page, upstream_status=200,
+                                  execution_time=time.monotonic() - started)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(504, "Upstream request timed out") from exc
+        except aiohttp.ClientError as exc:
+            raise HTTPException(502, "Upstream request failed") from exc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
@@ -119,6 +186,13 @@ def main():
     parser.add_argument("--registry", required=True)
     parser.add_argument("--cache_ttl", type=int, default=0)
     args = parser.parse_args()
+    if os.getenv("WEB_SEARCH_PROVIDER", "serper").lower() == "you":
+        # Opt-in: one YDC_API_KEY covers queries and page reads. Serper + Jina remain the default.
+        config = SearchServerConfig(**vars(args), search_api_url=YOU_SEARCH_URL, fetch_api_url=YOU_EXTRACT_URL,
+                                    upstream_headers={"X-API-Key": os.environ["YDC_API_KEY"],
+                                                      "User-Agent": YOU_USER_AGENT})
+        uvicorn.run(YouWebSearchServer(config).app, host=args.host, port=args.port)
+        return
     config = SearchServerConfig(**vars(args), search_api_url=os.getenv("SEARCH_API_URL", "https://google.serper.dev/search"),
                                 fetch_api_url=os.getenv("JINA_READER_URL", "https://r.jina.ai/"),
                                 upstream_headers={"X-API-KEY": os.environ["SERPER_API_KEY"], "Content-Type": "application/json"},

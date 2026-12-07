@@ -37,7 +37,7 @@ Run these commands from `drtulu2-client/` on the same Linux node. Choose `docker
 | All other benchmarks (live web) | `./launch_web_services.sh docker` | `./launch_web_services.sh apptainer` |
 | BrowseComp-Plus (local BM25) | `./launch_services_docker.sh "$CORPUS" "$INDEX"` | `./launch_services_apptainer.sh "$CORPUS" "$INDEX"` |
 
-For live web, export `SERPER_API_KEY` and `JINA_API_KEY` in the tools shell. For BM25, set `CORPUS` to the corpus file and `INDEX` to its Lucene index directory. Leave the launcher running until generation finishes.
+For live web, export `SERPER_API_KEY` and `JINA_API_KEY` in the tools shell. To use You.com Search and Extract instead, export `WEB_SEARCH_PROVIDER=you` and `YDC_API_KEY`; one key covers both queries and page reads. Page reads then return You.com Extract markdown rather than Jina Reader text, so results are not directly comparable with the Jina configs. For BM25, set `CORPUS` to the corpus file and `INDEX` to its Lucene index directory. Leave the launcher running until generation finishes.
 Live-web search filters Hugging Face sources. Page reads use Jina Reader’s default plain-text response, including the reported source URL, and check the destination before returning content.
 Local BM25 serves the stored corpus text. It excludes documents hosted on `huggingface.co`, `hf.co`, and their subdomains from search and document reads.
 

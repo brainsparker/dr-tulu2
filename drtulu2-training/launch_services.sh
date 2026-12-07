@@ -7,7 +7,11 @@ if (( $# < 1 || $# > 2 )) || [[ ! $1 =~ ^(uv|apptainer)$ || ${2:---web} != --web
     exit 2
 fi
 if [[ ${2:-} == --web ]]; then
-    : "${SERPER_API_KEY:?Export SERPER_API_KEY}" "${JINA_API_KEY:?Export JINA_API_KEY}"
+    if [[ ${WEB_SEARCH_PROVIDER:-serper} == you ]]; then
+        : "${YDC_API_KEY:?Export YDC_API_KEY}"
+    else
+        : "${SERPER_API_KEY:?Export SERPER_API_KEY}" "${JINA_API_KEY:?Export JINA_API_KEY}"
+    fi
 fi
 cd "$(dirname -- "$0")"
 mkdir -p -m 700 head-state

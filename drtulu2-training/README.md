@@ -28,7 +28,7 @@ Start the gateway, Redis, and 32 terminal workers on the orchestrator node. Set 
 | Apptainer | `./launch_services.sh apptainer` | Ctrl-C |
 | Native | `./launch_services.sh uv` | Ctrl-C |
 
-Native mode needs uv, Redis, and the workload’s terminal utilities on the host. Set `TERMINAL_REPLICAS` to change the worker count. For live-web search, export `SERPER_API_KEY` and `JINA_API_KEY`, then add `--web` to the script or use `docker compose --profile web up -d`. Check the live-web stack with `python3 tests/smoke_web_services.py`.
+Native mode needs uv, Redis, and the workload’s terminal utilities on the host. Set `TERMINAL_REPLICAS` to change the worker count. For live-web search, export `SERPER_API_KEY` and `JINA_API_KEY` (or set `WEB_SEARCH_PROVIDER=you` and export `YDC_API_KEY` to use You.com Search and Extract), then add `--web` to the script or use `docker compose --profile web up -d`. Check the live-web stack with `python3 tests/smoke_web_services.py`.
 
 ## Submit multi-node training
 
